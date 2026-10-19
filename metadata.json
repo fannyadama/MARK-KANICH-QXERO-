@@ -1,0 +1,6 @@
+{
+  "name": "Mark Kanich × Qxero - Financial Operating System",
+  "description": "Multi-currency financial operating system for SMEs and freelancers featuring live cash flow, AI reconciliation, Stripe Connect split payments, and CinetPay integration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
