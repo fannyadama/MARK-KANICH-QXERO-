@@ -28,9 +28,14 @@ export const CompanySettingsModal: React.FC<CompanySettingsModalProps> = ({
   const [siret, setSiret] = useState('CI-ABJ-2026-B-1094');
   const [tvaNumber, setTvaNumber] = useState('FR 84 920 311 800');
   const [address, setAddress] = useState('Avenue Chardy, Abidjan Plateau / Paris 8e');
-  const [stripeKey, setStripeKey] = useState('sk_live_mock_51Oxq88Kj29mZq01_production_secret');
-  const [webhookSecret, setWebhookSecret] = useState('whsec_99a81f3b20e74c10a48b');
-  const [cinetpayKey, setCinetpayKey] = useState('cp_prod_key_778104291_ci');
+  const [stripeKey, setStripeKey] = useState('sk_test_qxero_connect_placeholder');
+  const [webhookSecret, setWebhookSecret] = useState('whsec_qxero_webhook_placeholder');
+  const [paystackPublicKey, setPaystackPublicKey] = useState('pk_test_qxero_paystack_placeholder');
+  const [paystackSecretKey, setPaystackSecretKey] = useState('sk_test_qxero_paystack_placeholder');
+  const [paystackSubaccountId, setPaystackSubaccountId] = useState(
+    entity.paystackSubaccountId || 'ACCT_p398xb710'
+  );
+  const [cinetpayKey, setCinetpayKey] = useState('cp_test_key_placeholder');
   const [cinetpaySiteId, setCinetpaySiteId] = useState(entity.cinetpayMerchantId || 'CP_M_99824_CI');
 
   if (!isOpen) return null;
@@ -40,7 +45,9 @@ export const CompanySettingsModal: React.FC<CompanySettingsModalProps> = ({
     setTestResult(null);
     setTimeout(() => {
       setIsTesting(false);
-      setTestResult('Connexion Stripe Connect & CinetPay validée (200 OK)');
+      setTestResult(
+        'Connexion Stripe Connect, Paystack Mobile Money & CinetPay validée (200 OK)'
+      );
     }, 1200);
   };
 
@@ -53,6 +60,8 @@ export const CompanySettingsModal: React.FC<CompanySettingsModalProps> = ({
         name,
         country,
         cinetpayMerchantId: cinetpaySiteId,
+        paystackSubaccountId,
+        paystackOnboarded: Boolean(paystackSubaccountId.trim() && paystackSecretKey.trim()),
       });
       confetti({ particleCount: 30, spread: 50, origin: { y: 0.6 } });
       onClose();
@@ -108,7 +117,7 @@ export const CompanySettingsModal: React.FC<CompanySettingsModalProps> = ({
             }`}
           >
             <Key className="w-3.5 h-3.5 inline mr-1.5" />
-            Clés de Production (Stripe & CinetPay)
+            Clés API (Stripe, Paystack &amp; CinetPay)
           </button>
         </div>
 
@@ -214,13 +223,64 @@ export const CompanySettingsModal: React.FC<CompanySettingsModalProps> = ({
                 />
               </div>
 
+              <div className="p-3.5 rounded-2xl bg-cyan-950/20 border border-cyan-800/40 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-cyan-300 font-bold text-[11px] uppercase tracking-wider">
+                    Paystack Mobile Money &amp; Split Subaccounts
+                  </span>
+                  <span className="text-[10px] font-mono text-cyan-400">
+                    Wave • MTN MoMo • Orange • Cartes
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-zinc-300 font-medium mb-1">
+                      PAYSTACK_PUBLIC_KEY
+                    </label>
+                    <input
+                      type="text"
+                      value={paystackPublicKey}
+                      onChange={(e) => setPaystackPublicKey(e.target.value)}
+                      placeholder="pk_live_... ou pk_test_..."
+                      className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-white font-mono focus:outline-none focus:border-cyan-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-zinc-300 font-medium mb-1">
+                      PAYSTACK_SUBACCOUNT_CODE
+                    </label>
+                    <input
+                      type="text"
+                      value={paystackSubaccountId}
+                      onChange={(e) => setPaystackSubaccountId(e.target.value)}
+                      placeholder="ACCT_..."
+                      className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-cyan-300 font-mono focus:outline-none focus:border-cyan-500"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-zinc-300 font-medium mb-1">
+                    PAYSTACK_SECRET_KEY
+                  </label>
+                  <input
+                    type={showKey ? 'text' : 'password'}
+                    value={paystackSecretKey}
+                    onChange={(e) => setPaystackSecretKey(e.target.value)}
+                    placeholder="sk_live_... ou sk_test_..."
+                    className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-white font-mono focus:outline-none focus:border-cyan-500"
+                  />
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-zinc-300 font-medium mb-1.5">
                     CINETPAY_APIKEY
                   </label>
                   <input
-                    type="password"
+                    type={showKey ? 'text' : 'password'}
                     value={cinetpayKey}
                     onChange={(e) => setCinetpayKey(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-white font-mono focus:outline-none focus:border-indigo-500"
@@ -244,7 +304,7 @@ export const CompanySettingsModal: React.FC<CompanySettingsModalProps> = ({
                 <div>
                   <span className="font-semibold text-white block">Tester les Clés d&apos;API</span>
                   <span className="text-[11px] text-zinc-500">
-                    Vérifie la joignabilité de l&apos;API Stripe Connect & CinetPay
+                    Vérifie la joignabilité de Stripe Connect, Paystack &amp; CinetPay
                   </span>
                 </div>
                 <button

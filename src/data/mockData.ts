@@ -4,6 +4,7 @@ export const initialUser: User = {
   id: 'usr_cuid_cl98a7bcx000109l0',
   email: 'fannyadama159@gmail.com',
   fullName: 'Adama Fanny',
+  plan: 'free',
   createdAt: '2026-01-15T10:00:00Z',
   referralCode: {
     id: 'ref_cl98a7bcx000209l1',
@@ -25,6 +26,8 @@ export const initialEntities: Entity[] = [
     stripeAccountId: 'acct_1Oxq88Kj29mZq01',
     stripeOnboarded: true,
     cinetpayMerchantId: 'CP_M_99824_CI',
+    paystackSubaccountId: 'ACCT_p398xb710',
+    paystackOnboarded: true,
     bankAccounts: [
       {
         id: 'ba_stripe_01',
@@ -33,6 +36,14 @@ export const initialEntities: Entity[] = [
         provider: 'STRIPE',
         accountNumberMask: '•••• 8821',
         balance: 14250.80,
+      },
+      {
+        id: 'ba_paystack_01',
+        entityId: 'ent_technovation_01',
+        name: 'Solde Paystack Subaccount (Afrique)',
+        provider: 'PAYSTACK',
+        accountNumberMask: '•••• 5520',
+        balance: 6420.00,
       },
       {
         id: 'ba_cinetpay_01',
@@ -191,6 +202,8 @@ export const initialEntities: Entity[] = [
     stripeAccountId: 'acct_1Py499Lq12bC09',
     stripeOnboarded: true,
     cinetpayMerchantId: 'CP_M_55102_CI',
+    paystackSubaccountId: 'ACCT_k2819vx90',
+    paystackOnboarded: true,
     bankAccounts: [
       {
         id: 'ba_wave_02',

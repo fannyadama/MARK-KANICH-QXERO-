@@ -28,7 +28,12 @@ import { downloadInvoicePdf } from '../lib/generateInvoicePdf';
 interface InvoicesAndSplitPaymentsProps {
   entity: Entity;
   displayCurrency: Currency;
-  onInvoicePaid: (invoiceId: string, feeAmount: number, netAmount: number) => void;
+  onInvoicePaid: (
+    invoiceId: string,
+    feeAmount: number,
+    netAmount: number,
+    provider?: 'STRIPE' | 'PAYSTACK' | 'CINETPAY'
+  ) => void;
   onCreateInvoice: (invoice: Partial<Invoice>) => void;
 }
 
@@ -39,22 +44,30 @@ export const InvoicesAndSplitPayments: React.FC<InvoicesAndSplitPaymentsProps> =
   onCreateInvoice,
 }) => {
   const [selectedInvoiceForPayment, setSelectedInvoiceForPayment] = useState<Invoice | null>(null);
+  const [selectedProvider, setSelectedProvider] = useState<'STRIPE' | 'PAYSTACK' | 'CINETPAY'>('STRIPE');
+  const [paystackChannel, setPaystackChannel] = useState<'momo' | 'orange' | 'wave' | 'card'>('momo');
+  const [mobileMoneyPhone, setMobileMoneyPhone] = useState('+225 07 08 19 42 10');
   const [selectedInvoiceForPdf, setSelectedInvoiceForPdf] = useState<Invoice | null>(null);
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
   const [paymentSuccess, setPaymentSuccess] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [copiedLink, setCopiedLink] = useState<string | null>(null);
   const [generatingPdfId, setGeneratingPdfId] = useState<string | null>(null);
+  const [downloadedInvoiceMsg, setDownloadedInvoiceMsg] = useState<string | null>(null);
 
   const handleGeneratePdf = async (invoice: Invoice) => {
     setGeneratingPdfId(invoice.id);
     try {
       await downloadInvoicePdf(invoice, entity, displayCurrency);
+      setDownloadedInvoiceMsg(`Facture ${invoice.invoiceNumber} générée et téléchargée avec succès via jspdf !`);
       confetti({
-        particleCount: 45,
+        particleCount: 50,
         spread: 60,
         origin: { y: 0.6 },
       });
+      setTimeout(() => {
+        setDownloadedInvoiceMsg(null);
+      }, 4000);
     } catch (err) {
       console.error('Erreur lors de la génération PDF:', err);
     } finally {
@@ -70,15 +83,27 @@ export const InvoicesAndSplitPayments: React.FC<InvoicesAndSplitPaymentsProps> =
 
   const QZERO_TAKE_RATE = 0.015; // 1.5%
 
-  const calculateFees = (amount: number) => {
+  const calculateFees = (
+    amount: number,
+    provider: 'STRIPE' | 'PAYSTACK' | 'CINETPAY' = 'STRIPE'
+  ) => {
     const qzeroFee = amount * QZERO_TAKE_RATE;
-    const providerFee = amount * 0.029 + (entity.currency === 'XOF' ? 200 : 0.30);
+    let providerFee = 0;
+    if (provider === 'STRIPE') {
+      providerFee = amount * 0.029 + (entity.currency === 'XOF' ? 200 : 0.30);
+    } else if (provider === 'PAYSTACK') {
+      providerFee = amount * 0.015 + (entity.currency === 'XOF' ? 100 : 0.15);
+    } else {
+      providerFee = amount * 0.02;
+    }
     const netAmount = amount - qzeroFee - providerFee;
     return { qzeroFee, providerFee, netAmount };
   };
 
   const handleCopyLink = (invoice: Invoice) => {
-    const link = `https://checkout.stripe.com/pay/${invoice.stripeCheckoutId || 'cs_test_qxero_' + invoice.id}`;
+    const link = invoice.paystackRef
+      ? `https://checkout.paystack.com/${invoice.paystackRef}`
+      : `https://checkout.stripe.com/pay/${invoice.stripeCheckoutId || 'cs_test_qxero_' + invoice.id}`;
     navigator.clipboard.writeText(link);
     setCopiedLink(invoice.id);
     setTimeout(() => setCopiedLink(null), 2500);
@@ -86,6 +111,7 @@ export const InvoicesAndSplitPayments: React.FC<InvoicesAndSplitPaymentsProps> =
 
   const handleSimulatePayment = (invoice: Invoice) => {
     setSelectedInvoiceForPayment(invoice);
+    setSelectedProvider(entity.currency === 'XOF' ? 'PAYSTACK' : 'STRIPE');
     setPaymentSuccess(false);
     setIsProcessingPayment(false);
   };
@@ -94,18 +120,24 @@ export const InvoicesAndSplitPayments: React.FC<InvoicesAndSplitPaymentsProps> =
     if (!selectedInvoiceForPayment) return;
     setIsProcessingPayment(true);
 
-    const { qzeroFee, netAmount } = calculateFees(selectedInvoiceForPayment.totalAmount);
+    const { qzeroFee, netAmount } = calculateFees(
+      selectedInvoiceForPayment.totalAmount,
+      selectedProvider
+    );
 
     setTimeout(() => {
       setIsProcessingPayment(false);
       setPaymentSuccess(true);
-      onInvoicePaid(selectedInvoiceForPayment.id, qzeroFee, netAmount);
+      onInvoicePaid(selectedInvoiceForPayment.id, qzeroFee, netAmount, selectedProvider);
 
       confetti({
         particleCount: 80,
         spread: 70,
         origin: { y: 0.6 },
-        colors: ['#6366F1', '#10B981', '#34D399'],
+        colors:
+          selectedProvider === 'PAYSTACK'
+            ? ['#06B6D4', '#10B981', '#34D399']
+            : ['#6366F1', '#10B981', '#34D399'],
       });
 
       setTimeout(() => {
@@ -158,14 +190,14 @@ export const InvoicesAndSplitPayments: React.FC<InvoicesAndSplitPaymentsProps> =
               </span>
               <span className="text-xs text-emerald-400 font-semibold flex items-center gap-1">
                 <ShieldCheck className="w-3.5 h-3.5" />
-                Stripe Connect & CinetPay Ready
+                Stripe Connect, Paystack &amp; CinetPay Ready
               </span>
             </div>
             <h3 className="text-xl font-bold text-white">
-              Facturation Intelligente & Prélèvement Automatique (1.5%)
+              Facturation Intelligente &amp; Prélèvement Automatique (1.5%)
             </h3>
             <p className="text-xs text-zinc-300 max-w-2xl leading-relaxed">
-              Dès qu&apos;un client paie en ligne via Stripe Connect ou Mobile Money (CinetPay),
+              Dès qu&apos;un client paie en ligne via Stripe Connect, Paystack (Subaccounts &amp; Mobile Money) ou CinetPay,
               MARK KANICH QXERO FINANCIAL OS PRO prélève automatiquement sa commission de <strong>1.5%</strong> (<code className="text-indigo-300 font-mono">application_fee_amount</code>)
               et transfère le solde net directement sur le compte bancaire de votre entité.
             </p>
@@ -198,6 +230,19 @@ export const InvoicesAndSplitPayments: React.FC<InvoicesAndSplitPaymentsProps> =
           </div>
         </div>
       </div>
+
+      {/* Notification toast when PDF is downloaded */}
+      {downloadedInvoiceMsg && (
+        <div className="p-4 rounded-2xl bg-emerald-950/80 border border-emerald-500/50 text-emerald-300 text-xs flex items-center justify-between shadow-xl shadow-emerald-950/40 animate-in fade-in">
+          <div className="flex items-center gap-2.5">
+            <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span className="font-semibold">{downloadedInvoiceMsg}</span>
+          </div>
+          <span className="text-[11px] font-mono text-emerald-400 bg-emerald-900/60 px-2.5 py-1 rounded-lg border border-emerald-700/50">
+            Document jsPDF Téléchargé
+          </span>
+        </div>
+      )}
 
       {/* Invoices List */}
       <div className="rounded-3xl bg-zinc-900/80 border border-zinc-800 overflow-hidden shadow-2xl">
@@ -334,7 +379,7 @@ export const InvoicesAndSplitPayments: React.FC<InvoicesAndSplitPaymentsProps> =
                               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-semibold transition-all active:scale-95 shadow-md shadow-indigo-900/30 cursor-pointer"
                             >
                               <Zap className="w-3.5 h-3.5" />
-                              Payer (Stripe Demo)
+                              Payer (Split Demo)
                             </button>
                           </>
                         )}
@@ -348,10 +393,10 @@ export const InvoicesAndSplitPayments: React.FC<InvoicesAndSplitPaymentsProps> =
         </div>
       </div>
 
-      {/* Interactive Stripe Checkout Modal Simulator */}
+      {/* Interactive Checkout Modal Simulator (Stripe / Paystack / CinetPay) */}
       {selectedInvoiceForPayment && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className="relative w-full max-w-lg rounded-3xl bg-zinc-900 border border-zinc-700 p-6 sm:p-8 shadow-2xl space-y-6">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overflow-y-auto">
+          <div className="relative w-full max-w-lg rounded-3xl bg-zinc-900 border border-zinc-700 p-6 sm:p-8 shadow-2xl space-y-5 my-auto">
             <button
               onClick={() => setSelectedInvoiceForPayment(null)}
               className="absolute top-5 right-5 p-2 rounded-full bg-zinc-800 text-zinc-400 hover:text-white transition-colors"
@@ -362,19 +407,83 @@ export const InvoicesAndSplitPayments: React.FC<InvoicesAndSplitPaymentsProps> =
             {/* Modal Header */}
             <div>
               <div className="flex items-center gap-2 text-indigo-400 text-xs font-bold uppercase tracking-wider">
-                <CreditCard className="w-4 h-4" />
-                Passerelle Stripe Connect Split Payment
+                {selectedProvider === 'PAYSTACK' ? (
+                  <Building className="w-4 h-4 text-cyan-400" />
+                ) : selectedProvider === 'CINETPAY' ? (
+                  <Smartphone className="w-4 h-4 text-amber-400" />
+                ) : (
+                  <CreditCard className="w-4 h-4 text-indigo-400" />
+                )}
+                <span
+                  className={
+                    selectedProvider === 'PAYSTACK'
+                      ? 'text-cyan-400'
+                      : selectedProvider === 'CINETPAY'
+                      ? 'text-amber-400'
+                      : 'text-indigo-400'
+                  }
+                >
+                  {selectedProvider === 'PAYSTACK'
+                    ? 'Passerelle Paystack Subaccount & Mobile Money'
+                    : selectedProvider === 'CINETPAY'
+                    ? 'Passerelle CinetPay Mobile Money (UEMOA)'
+                    : 'Passerelle Stripe Connect Split Payment'}
+                </span>
               </div>
               <h3 className="text-2xl font-black text-white mt-1">
                 Paiement de la facture {selectedInvoiceForPayment.invoiceNumber}
               </h3>
               <p className="text-xs text-zinc-400 mt-1">
-                Destinataire : <strong className="text-white">{entity.name}</strong> (Compte Connecté:{' '}
+                Destinataire : <strong className="text-white">{entity.name}</strong> (Compte :{' '}
                 <code className="text-emerald-400 font-mono text-[11px]">
-                  {entity.stripeAccountId || 'acct_1Oxq88Kj29mZq01'}
+                  {selectedProvider === 'PAYSTACK'
+                    ? entity.paystackSubaccountId || 'ACCT_p398xb710'
+                    : selectedProvider === 'CINETPAY'
+                    ? entity.cinetpayMerchantId || 'CP_M_99824_CI'
+                    : entity.stripeAccountId || 'acct_1Oxq88Kj29mZq01'}
                 </code>
                 )
               </p>
+            </div>
+
+            {/* Payment Processor Selector */}
+            <div className="grid grid-cols-3 gap-2 p-1.5 rounded-2xl bg-zinc-950 border border-zinc-800 text-xs">
+              <button
+                type="button"
+                onClick={() => setSelectedProvider('STRIPE')}
+                className={`py-2 px-2 rounded-xl font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  selectedProvider === 'STRIPE'
+                    ? 'bg-indigo-600 text-white shadow-md'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <CreditCard className="w-3.5 h-3.5" />
+                Stripe
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedProvider('PAYSTACK')}
+                className={`py-2 px-2 rounded-xl font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  selectedProvider === 'PAYSTACK'
+                    ? 'bg-cyan-600 text-white shadow-md'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Building className="w-3.5 h-3.5" />
+                Paystack
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedProvider('CINETPAY')}
+                className={`py-2 px-2 rounded-xl font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  selectedProvider === 'CINETPAY'
+                    ? 'bg-amber-600 text-white shadow-md'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Smartphone className="w-3.5 h-3.5" />
+                CinetPay
+              </button>
             </div>
 
             {/* Financial Breakdown Card */}
@@ -392,16 +501,22 @@ export const InvoicesAndSplitPayments: React.FC<InvoicesAndSplitPaymentsProps> =
                 </span>
                 <span className="font-bold font-mono">
                   {formatCurrency(
-                    calculateFees(selectedInvoiceForPayment.totalAmount).qzeroFee,
+                    calculateFees(selectedInvoiceForPayment.totalAmount, selectedProvider).qzeroFee,
                     selectedInvoiceForPayment.currency
                   )}
                 </span>
               </div>
               <div className="flex justify-between items-center text-zinc-400">
-                <span>Frais processeur Stripe (2.9% + 0.30) :</span>
+                <span>
+                  {selectedProvider === 'PAYSTACK'
+                    ? 'Frais Paystack Mobile Money (1.5%) :'
+                    : selectedProvider === 'CINETPAY'
+                    ? 'Frais opérateur CinetPay (2.0%) :'
+                    : 'Frais processeur Stripe (2.9% + 0.30) :'}
+                </span>
                 <span className="font-mono">
                   {formatCurrency(
-                    calculateFees(selectedInvoiceForPayment.totalAmount).providerFee,
+                    calculateFees(selectedInvoiceForPayment.totalAmount, selectedProvider).providerFee,
                     selectedInvoiceForPayment.currency
                   )}
                 </span>
@@ -410,31 +525,93 @@ export const InvoicesAndSplitPayments: React.FC<InvoicesAndSplitPaymentsProps> =
                 <span>Net versé au client sur son compte :</span>
                 <span className="font-mono">
                   {formatCurrency(
-                    calculateFees(selectedInvoiceForPayment.totalAmount).netAmount,
+                    calculateFees(selectedInvoiceForPayment.totalAmount, selectedProvider).netAmount,
                     selectedInvoiceForPayment.currency
                   )}
                 </span>
               </div>
             </div>
 
-            {/* Test Card Fill Mock */}
-            <div className="p-4 rounded-2xl bg-zinc-800/40 border border-zinc-700/60 space-y-3">
-              <div className="flex items-center justify-between text-xs text-zinc-400">
-                <span className="font-medium">Numéro de carte de test</span>
-                <span className="text-[10px] bg-indigo-500/20 text-indigo-300 px-2 py-0.5 rounded-full font-mono">
-                  Stripe Test Mode
-                </span>
+            {/* Payment Instrument Mock */}
+            {selectedProvider === 'STRIPE' ? (
+              <div className="p-4 rounded-2xl bg-zinc-800/40 border border-zinc-700/60 space-y-3">
+                <div className="flex items-center justify-between text-xs text-zinc-400">
+                  <span className="font-medium">Numéro de carte de test</span>
+                  <span className="text-[10px] bg-indigo-500/20 text-indigo-300 px-2 py-0.5 rounded-full font-mono">
+                    Stripe Test Mode
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 p-3 rounded-xl bg-zinc-950 border border-zinc-700 text-sm font-mono text-zinc-200">
+                  <CreditCard className="w-4 h-4 text-zinc-400" />
+                  <span>4242 •••• •••• 4242</span>
+                  <span className="ml-auto text-xs text-zinc-500 font-sans">12/28 • 123</span>
+                </div>
+                <p className="text-[11px] text-zinc-500">
+                  Déclenchera l&apos;événement webhook Stripe :{' '}
+                  <code className="text-zinc-300 font-mono">checkout.session.completed</code>
+                </p>
               </div>
-              <div className="flex items-center gap-2 p-3 rounded-xl bg-zinc-950 border border-zinc-700 text-sm font-mono text-zinc-200">
-                <CreditCard className="w-4 h-4 text-zinc-400" />
-                <span>4242 •••• •••• 4242</span>
-                <span className="ml-auto text-xs text-zinc-500 font-sans">12/28 • 123</span>
+            ) : (
+              <div className="p-4 rounded-2xl bg-zinc-800/40 border border-zinc-700/60 space-y-3">
+                <div className="flex items-center justify-between text-xs text-zinc-400">
+                  <span className="font-medium">Canal Mobile Money / Local</span>
+                  <span
+                    className={`text-[10px] px-2 py-0.5 rounded-full font-mono ${
+                      selectedProvider === 'PAYSTACK'
+                        ? 'bg-cyan-500/20 text-cyan-300'
+                        : 'bg-amber-500/20 text-amber-300'
+                    }`}
+                  >
+                    {selectedProvider === 'PAYSTACK' ? 'Paystack Split Live/Test' : 'CinetPay UEMOA'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-4 gap-1.5 text-[11px]">
+                  {(
+                    [
+                      ['momo', 'MTN MoMo'],
+                      ['orange', 'Orange'],
+                      ['wave', 'Wave'],
+                      ['card', 'Carte'],
+                    ] as const
+                  ).map(([chId, chLabel]) => (
+                    <button
+                      key={chId}
+                      type="button"
+                      onClick={() => setPaystackChannel(chId)}
+                      className={`py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer ${
+                        paystackChannel === chId
+                          ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+                          : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      {chLabel}
+                    </button>
+                  ))}
+                </div>
+
+                <input
+                  type="text"
+                  value={mobileMoneyPhone}
+                  onChange={(e) => setMobileMoneyPhone(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-xs font-mono text-zinc-200 focus:outline-none focus:border-cyan-500"
+                  placeholder="Numéro Mobile Money (+225 / +221 / +233...)"
+                />
+                <p className="text-[11px] text-zinc-500">
+                  {selectedProvider === 'PAYSTACK' ? (
+                    <>
+                      Déclenchera le webhook Paystack (HMAC SHA-512) :{' '}
+                      <code className="text-cyan-300 font-mono">charge.success</code>
+                    </>
+                  ) : (
+                    <>
+                      Déclenchera la notification IPN CinetPay :{' '}
+                      <code className="text-amber-300 font-mono">PAYMENT_ACCEPTED</code>
+                    </>
+                  )}
+                </p>
               </div>
-              <p className="text-[11px] text-zinc-500">
-                Déclenchera l&apos;événement webhook Stripe :{' '}
-                <code className="text-zinc-300 font-mono">checkout.session.completed</code>
-              </p>
-            </div>
+            )}
 
             {/* Submit Action */}
             <button
@@ -445,17 +622,17 @@ export const InvoicesAndSplitPayments: React.FC<InvoicesAndSplitPaymentsProps> =
               {isProcessingPayment ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  Traitement du split payment en direct...
+                  Traitement du split payment ({selectedProvider})...
                 </>
               ) : paymentSuccess ? (
                 <>
                   <CheckCircle className="w-4 h-4 text-emerald-300" />
-                  Paiement réussi ! Webhook Stripe traité.
+                  Paiement réussi ! Webhook {selectedProvider} traité.
                 </>
               ) : (
                 <>
                   <Zap className="w-4 h-4" />
-                  Confirmer le paiement de {formatCurrency(selectedInvoiceForPayment.totalAmount, selectedInvoiceForPayment.currency)}
+                  Confirmer via {selectedProvider} ({formatCurrency(selectedInvoiceForPayment.totalAmount, selectedInvoiceForPayment.currency)})
                 </>
               )}
             </button>

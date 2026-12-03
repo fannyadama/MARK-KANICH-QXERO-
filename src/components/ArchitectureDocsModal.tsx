@@ -10,6 +10,7 @@ import {
   Smartphone,
   Cpu,
   Layers,
+  BarChart3,
 } from 'lucide-react';
 
 interface ArchitectureDocsModalProps {
@@ -21,7 +22,7 @@ export const ArchitectureDocsModal: React.FC<ArchitectureDocsModalProps> = ({
   isOpen,
   onClose,
 }) => {
-  const [activeCodeTab, setActiveCodeTab] = useState<'prisma' | 'stripe' | 'ai' | 'mobile' | 'infra'>('prisma');
+  const [activeCodeTab, setActiveCodeTab] = useState<'prisma' | 'stripe' | 'analytics' | 'ai' | 'mobile' | 'infra'>('prisma');
   const [copied, setCopied] = useState(false);
 
   if (!isOpen) return null;
@@ -67,13 +68,42 @@ model PaymentIntent {
   entityId         String
   amount           Decimal   @db.Decimal(15, 2)
   currency         String    @default("XOF")
-  provider         String    // STRIPE, CINETPAY
+  provider         String    // STRIPE, PAYSTACK, CINETPAY
   providerFee      Decimal   @db.Decimal(15, 2)
   qzeroFee         Decimal   @db.Decimal(15, 2) // 1.5% take rate
   netAmount        Decimal   @db.Decimal(15, 2)
   status           String    // PENDING, SUCCEEDED
   createdAt        DateTime  @default(now())
 }`,
+    },
+    analytics: {
+      title: 'tRPC Analytics Router (Revenus & Croissance)',
+      filename: 'packages/api/routers/analytics.ts',
+      code: `import { z } from 'zod';
+import { router, protectedProcedure } from '../trpc';
+import { aggregateTransactionsAndInvoices } from '../../../src/lib/analytics';
+
+export const analyticsRouter = router({
+  getMonthlyRevenueGrowth: protectedProcedure
+    .input(z.object({
+      entityId: z.string().min(1),
+      displayCurrency: z.enum(['EUR', 'XOF', 'USD']).default('EUR'),
+      months: z.number().int().min(3).max(24).default(6),
+    }))
+    .query(async ({ input, ctx }) => {
+      const [invoices, transactions, bankAccounts] = await Promise.all([
+        ctx.prisma.invoice.findMany({ where: { entityId: input.entityId } }),
+        ctx.prisma.transaction.findMany({ where: { entityId: input.entityId } }),
+        ctx.prisma.bankAccount.findMany({ where: { entityId: input.entityId } }),
+      ]);
+      return aggregateTransactionsAndInvoices({
+        invoices, transactions, bankAccounts,
+        sourceCurrency: input.displayCurrency,
+        displayCurrency: input.displayCurrency,
+        months: input.months,
+      });
+    }),
+});`,
     },
     stripe: {
       title: 'tRPC Stripe Connect Router & 1.5% Take Rate',
@@ -235,6 +265,7 @@ jobs:
             [
               ['prisma', 'Database Schema (Prisma)', Database],
               ['stripe', 'Stripe Connect Router (1.5%)', Server],
+              ['analytics', 'Analytics Router (tRPC)', BarChart3],
               ['ai', 'AI Categorizer (OpenAI)', Cpu],
               ['mobile', 'Swipe Gesture (React Native)', Smartphone],
               ['infra', 'CI/CD Workflows', Layers],

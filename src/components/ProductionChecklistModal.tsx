@@ -33,13 +33,15 @@ export const ProductionChecklistModal: React.FC<ProductionChecklistModalProps> =
   const steps = [
     {
       id: 1,
-      title: 'Clés Secrètes de Production (Stripe & CinetPay)',
+      title: 'Clés Secrètes de Production (Stripe, Paystack & CinetPay)',
       icon: ShieldCheck,
       description:
-        'Récupérez vos clés live dans votre tableau de bord Stripe Connect et CinetPay, puis renseignez-les dans le fichier .env :',
+        'Récupérez vos clés live dans vos tableaux de bord Stripe Connect, Paystack et CinetPay, puis renseignez-les dans le fichier .env :',
       commands: [
-        'STRIPE_SECRET_KEY="sk_live_51Oxq88Kj29m..."',
+        'STRIPE_SECRET_KEY="sk_live_..."',
         'STRIPE_WEBHOOK_SECRET="whsec_live_..."',
+        'PAYSTACK_SECRET_KEY="sk_live_..."',
+        'PAYSTACK_PUBLIC_KEY="pk_live_..."',
         'CINETPAY_APIKEY="cp_live_apikey_..."',
         'CINETPAY_SITE_ID="123456"',
       ],

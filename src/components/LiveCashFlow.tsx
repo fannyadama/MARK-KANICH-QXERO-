@@ -152,6 +152,7 @@ export const LiveCashFlow: React.FC<LiveCashFlowProps> = ({
           {entity.bankAccounts.map((account) => {
             const accConverted = convertAmount(account.balance, entity.currency, displayCurrency);
             const isStripe = account.provider === 'STRIPE';
+            const isPaystack = account.provider === 'PAYSTACK';
             const isCinetPay = account.provider === 'CINETPAY';
 
             return (
@@ -165,12 +166,14 @@ export const LiveCashFlow: React.FC<LiveCashFlowProps> = ({
                       className={`w-7 h-7 rounded-lg flex items-center justify-center ${
                         isStripe
                           ? 'bg-indigo-500/20 text-indigo-400'
+                          : isPaystack
+                          ? 'bg-cyan-500/20 text-cyan-400'
                           : isCinetPay
                           ? 'bg-amber-500/20 text-amber-400'
                           : 'bg-emerald-500/20 text-emerald-400'
                       }`}
                     >
-                      {isStripe ? (
+                      {isStripe || isPaystack ? (
                         <CreditCard className="w-4 h-4" />
                       ) : isCinetPay ? (
                         <Smartphone className="w-4 h-4" />
@@ -193,6 +196,8 @@ export const LiveCashFlow: React.FC<LiveCashFlowProps> = ({
                   <p className="text-[10px] text-zinc-400 uppercase font-mono mt-0.5">
                     {account.provider === 'STRIPE'
                       ? 'Stripe Connect (Disponible)'
+                      : account.provider === 'PAYSTACK'
+                      ? 'Paystack Split (Disponible)'
                       : account.provider === 'CINETPAY'
                       ? 'Mobile Money (Wave/Orange/MTN)'
                       : 'Compte Bancaire'}

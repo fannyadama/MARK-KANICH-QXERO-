@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { initialEntities, initialUser } from './data/mockData';
 import { Currency, Entity, Invoice, Transaction } from './types/qxero';
 import { QxeroLogo } from './components/QxeroLogo';
@@ -18,6 +18,8 @@ import { CashFlowChart } from './components/CashFlowChart';
 import { AccountingExportModal } from './components/AccountingExportModal';
 import { CompanySettingsModal } from './components/CompanySettingsModal';
 import { ProductionChecklistModal } from './components/ProductionChecklistModal';
+import { RevenueGrowthDashboard } from './components/RevenueGrowthDashboard';
+import { LicenseActivation } from './components/LicenseActivation';
 import {
   Wallet,
   Cpu,
@@ -35,9 +37,12 @@ import {
   Rocket,
   FileSpreadsheet,
   Settings,
+  BarChart3,
+  KeyRound,
+  Crown,
 } from 'lucide-react';
 
-type Tab = 'cashflow' | 'reconcile' | 'invoices' | 'stripe' | 'terminal' | 'referral';
+type Tab = 'cashflow' | 'analytics' | 'reconcile' | 'invoices' | 'stripe' | 'terminal' | 'referral' | 'license';
 
 export default function App() {
   const [entities, setEntities] = useState<Entity[]>(initialEntities);
@@ -51,6 +56,27 @@ export default function App() {
   const [showSettingsModal, setShowSettingsModal] = useState<boolean>(false);
 
   const activeEntity = entities.find((e) => e.id === selectedEntityId) || entities[0];
+
+  useEffect(() => {
+    let active = true;
+    fetch(`/api/license-status?email=${encodeURIComponent(user.email)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data?.activated) return;
+        setUser((prev) => ({
+          ...prev,
+          plan: data.plan || 'lifetime_premium',
+          licenseKeyMask: data.licenseKeyMask || prev.licenseKeyMask,
+          licenseActivatedAt: data.activatedAt || prev.licenseActivatedAt,
+        }));
+      })
+      .catch(() => {
+        // Ignore if status check fails during startup
+      });
+    return () => {
+      active = false;
+    };
+  }, [user.email]);
 
   const handleSaveSettings = (updated: Partial<Entity>) => {
     setEntities((prev) =>
@@ -123,26 +149,50 @@ export default function App() {
     );
   };
 
-  // Handler: Invoice paid via Stripe Connect / CinetPay split payment
-  const handleInvoicePaid = (invoiceId: string, qzeroFee: number, netAmount: number) => {
+  // Handler: Invoice paid via Stripe Connect / Paystack / CinetPay split payment
+  const handleInvoicePaid = (
+    invoiceId: string,
+    qzeroFee: number,
+    netAmount: number,
+    provider: 'STRIPE' | 'PAYSTACK' | 'CINETPAY' = 'STRIPE'
+  ) => {
     setEntities((prev) =>
       prev.map((ent) => {
         if (ent.id !== activeEntity.id) return ent;
 
-        // 1. Mark invoice as PAID
+        // 1. Mark invoice as PAID with provider metadata
         const updatedInvoices = ent.invoices.map((inv) =>
           inv.id === invoiceId
-            ? { ...inv, status: 'PAID' as const, paidAt: new Date().toISOString() }
+            ? {
+                ...inv,
+                status: 'PAID' as const,
+                paymentProvider: provider,
+                paidAt: new Date().toISOString(),
+                paystackRef:
+                  provider === 'PAYSTACK'
+                    ? inv.paystackRef || `psk_${Math.random().toString(36).substring(2, 10)}`
+                    : inv.paystackRef,
+              }
             : inv
         );
 
-        // 2. Add net amount to bank account
+        // 2. Credit matching provider bank account (or fallback to primary account)
+        const matchingIdx = ent.bankAccounts.findIndex((acc) => acc.provider === provider);
+        const targetAccountIdx = matchingIdx >= 0 ? matchingIdx : 0;
+
         const updatedBankAccounts = ent.bankAccounts.map((acc, index) => {
-          if (index === 0) {
+          if (index === targetAccountIdx) {
             return { ...acc, balance: acc.balance + netAmount };
           }
           return acc;
         });
+
+        const providerLabel =
+          provider === 'PAYSTACK'
+            ? 'Paystack Mobile Money Split'
+            : provider === 'CINETPAY'
+            ? 'CinetPay Mobile Money'
+            : 'Stripe Connect';
 
         // 3. Log transaction
         const targetInv = ent.invoices.find((i) => i.id === invoiceId);
@@ -150,12 +200,12 @@ export default function App() {
           id: `tx_payout_${Date.now()}`,
           entityId: ent.id,
           amount: netAmount,
-          description: `Paiement reçu Facture ${targetInv?.invoiceNumber || invoiceId} (Split Stripe - Net)`,
+          description: `Paiement reçu Facture ${targetInv?.invoiceNumber || invoiceId} (${providerLabel} - Net après split 1.5%: ${qzeroFee.toFixed(2)})`,
           category: 'Ventes & Prestations',
           aiConfidence: 0.99,
           status: 'RECONCILED',
           date: new Date().toISOString(),
-          merchant: 'Stripe Connect',
+          merchant: providerLabel,
         };
 
         return {
@@ -200,6 +250,17 @@ export default function App() {
       prev.map((ent) =>
         ent.id === activeEntity.id
           ? { ...ent, stripeAccountId: accountId, stripeOnboarded: isOnboarded }
+          : ent
+      )
+    );
+  };
+
+  // Handler: Update Paystack Subaccount status
+  const handleUpdatePaystackStatus = (subaccountId: string, isOnboarded: boolean) => {
+    setEntities((prev) =>
+      prev.map((ent) =>
+        ent.id === activeEntity.id
+          ? { ...ent, paystackSubaccountId: subaccountId, paystackOnboarded: isOnboarded }
           : ent
       )
     );
@@ -305,6 +366,20 @@ export default function App() {
               <span className="hidden lg:inline">Monorepo</span>
             </button>
 
+            {/* License Plan Pill */}
+            <button
+              onClick={() => setActiveTab('license')}
+              className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                user.plan === 'lifetime_premium'
+                  ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                  : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-300'
+              }`}
+              title="Gérer la licence Payhip & Make.com"
+            >
+              <Crown className="w-3.5 h-3.5 text-amber-400" />
+              <span>{user.plan === 'lifetime_premium' ? 'Lifetime Pro' : 'Activer Licence'}</span>
+            </button>
+
             {/* User Profile avatar */}
             <div className="flex items-center gap-2 pl-2 border-l border-zinc-800">
               <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-indigo-500 to-emerald-400 p-0.5">
@@ -314,7 +389,9 @@ export default function App() {
               </div>
               <div className="hidden lg:block text-left">
                 <div className="text-xs font-bold text-white leading-none">{user.fullName}</div>
-                <div className="text-[10px] text-zinc-400 font-mono mt-0.5">Admin & Fondateur</div>
+                <div className="text-[10px] text-zinc-400 font-mono mt-0.5">
+                  {user.plan === 'lifetime_premium' ? 'Lifetime Premium' : 'Admin & Fondateur'}
+                </div>
               </div>
             </div>
           </div>
@@ -326,11 +403,13 @@ export default function App() {
         <div className="max-w-7xl mx-auto flex items-center gap-1 overflow-x-auto py-2 scrollbar-none">
           {[
             { id: 'cashflow', label: 'Cash Flow Live', icon: Wallet },
+            { id: 'analytics', label: 'Analytics & Revenus', icon: BarChart3 },
             { id: 'reconcile', label: 'Réconciliation IA (Swipe)', icon: Cpu },
             { id: 'invoices', label: 'Facturation & Split 1.5%', icon: FileText },
-            { id: 'stripe', label: 'Stripe Connect & CinetPay', icon: CreditCard },
+            { id: 'stripe', label: 'Stripe, Paystack & CinetPay', icon: CreditCard },
             { id: 'terminal', label: 'Test CLI (scripts/)', icon: Terminal },
             { id: 'referral', label: 'Programme Parrainage', icon: Gift },
+            { id: 'license', label: 'Licence & Payhip', icon: KeyRound },
           ].map(({ id, label, icon: Icon }) => {
             const isActive = activeTab === id;
             return (
@@ -376,7 +455,7 @@ export default function App() {
                 MARK KANICH QXERO FINANCIAL OS PRO
               </h2>
               <p className="text-xs text-zinc-400 max-w-xl mt-1 leading-relaxed">
-                Système financier d&apos;exploitation professionnel multi-devises (EUR, XOF, USD) avec passerelle Stripe Connect Split Payments, CinetPay Mobile Money et réconciliation IA.
+                Système financier d&apos;exploitation professionnel multi-devises (EUR, XOF, USD) avec passerelles Stripe Connect Split Payments, Paystack &amp; CinetPay Mobile Money, analytique tRPC et réconciliation IA.
               </p>
             </div>
           </div>
@@ -412,6 +491,13 @@ export default function App() {
           </div>
         )}
 
+        {activeTab === 'analytics' && (
+          <RevenueGrowthDashboard
+            entity={activeEntity}
+            displayCurrency={displayCurrency}
+          />
+        )}
+
         {activeTab === 'reconcile' && (
           <SwipeToReconcile
             transactions={activeEntity.transactions}
@@ -435,6 +521,7 @@ export default function App() {
           <StripeConnectHub
             entity={activeEntity}
             onUpdateStripeStatus={handleUpdateStripeStatus}
+            onUpdatePaystackStatus={handleUpdatePaystackStatus}
           />
         )}
 
@@ -450,6 +537,24 @@ export default function App() {
             user={user}
             displayCurrency={displayCurrency}
             onUpdateReferralCode={handleUpdateReferralCode}
+          />
+        )}
+
+        {activeTab === 'license' && (
+          <LicenseActivation
+            userEmail={user.email}
+            userName={user.fullName}
+            currentPlan={user.plan}
+            licenseKeyMask={user.licenseKeyMask}
+            activatedAt={user.licenseActivatedAt}
+            onActivated={({ plan, licenseKeyMask, activatedAt }) => {
+              setUser((prev) => ({
+                ...prev,
+                plan,
+                licenseKeyMask,
+                licenseActivatedAt: activatedAt,
+              }));
+            }}
           />
         )}
       </main>
